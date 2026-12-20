@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Mahjong Solitaire</title>
+
+<!-- Make it feel like a real app -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mahjong">
+<meta name="theme-color" content="#0b3d2e">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header id="topbar">
+  <button class="tbtn" id="btnMenu" title="Menu">☰</button>
+  <div id="levelLabel">Level 1</div>
+  <div class="spacer"></div>
+  <button class="tbtn" id="btnHint" title="Hint">💡</button>
+  <button class="tbtn" id="btnShuffle" title="Shuffle">🔀</button>
+  <button class="tbtn" id="btnUndo" title="Undo">↩︎</button>
+</header>
+
+<div id="counter"><span id="tilesLeft">0</span> tiles left</div>
+
+<main id="boardWrap">
+  <div id="board"></div>
+</main>
+
+<!-- ===== Overlays ===== -->
+<div class="overlay hidden" id="menuOverlay">
+  <div class="panel">
+    <h1>🀄 Mahjong Solitaire</h1>
+    <div class="row">
+      <button class="bigbtn" id="btnResume">Resume</button>
+      <button class="bigbtn" id="btnRestart">Restart level</button>
+    </div>
+    <div class="row">
+      <button class="bigbtn" id="btnSound">Sound: On</button>
+    </div>
+    <h2>Choose a level</h2>
+    <div id="levelGrid"></div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="winOverlay">
+  <div class="panel">
+    <h1 id="winTitle">🎉 Level complete!</h1>
+    <p id="winSub">Well played.</p>
+    <div class="row">
+      <button class="bigbtn primary" id="btnNext">Next level ➜</button>
+    </div>
+    <div class="row">
+      <button class="bigbtn" id="btnReplay">Replay</button>
+      <button class="bigbtn" id="btnMenu2">Menu</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="stuckOverlay">
+  <div class="panel">
+    <h1>😅 No more moves</h1>
+    <p>Shuffle the remaining tiles for a fresh arrangement?</p>
+    <div class="row">
+      <button class="bigbtn primary" id="btnStuckShuffle">Shuffle tiles</button>
+      <button class="bigbtn" id="btnStuckRestart">Restart level</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
