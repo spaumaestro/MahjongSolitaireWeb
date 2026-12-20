@@ -16,7 +16,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
 
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 
@@ -42,7 +42,7 @@
 <div class="overlay hidden" id="menuOverlay">
   <div class="panel">
     <h1>🀄 Mahjong Solitaire</h1>
-    <p class="howto">Tap a free tile to send it to the tray below. If the tray already holds a <b>matching tile</b>, they merge and disappear. Stones stacked on top can't be moved — clear the top first, and don't let the tray fill up!</p>
+    <p class="howto">Tap a free tile to send it to the tray below. If the tray already holds a <b>matching tile</b>, they merge and disappear. Stones stacked on top can't be moved — clear the top first. If all <b>5 tray slots</b> fill up, it's game over!</p>
     <div class="row">
       <button class="bigbtn" id="btnResume">Resume</button>
       <button class="bigbtn" id="btnRestart">Restart level</button>
@@ -72,7 +72,7 @@
 <div class="overlay hidden" id="stuckOverlay">
   <div class="panel">
     <h1>😅 No more moves</h1>
-    <p>The tray is full or every free tile is locked under others. Shuffle the remaining tiles for a fresh arrangement?</p>
+    <p>Every tile is locked under others, or there's nothing left to match. Shuffle the remaining tiles for a fresh arrangement?</p>
     <div class="row">
       <button class="bigbtn primary" id="btnStuckShuffle">Shuffle tiles</button>
       <button class="bigbtn" id="btnStuckRestart">Restart level</button>
@@ -80,7 +80,21 @@
   </div>
 </div>
 
+<div class="overlay hidden" id="gameOverOverlay">
+  <div class="panel">
+    <h1>💥 Game over</h1>
+    <p>The buffer is full — all 5 slots are taken and there's no merge left.</p>
+    <div class="row">
+      <button class="bigbtn primary" id="btnGoUndo">↩︎ Undo last move</button>
+    </div>
+    <div class="row">
+      <button class="bigbtn" id="btnGoShuffle">🔀 Shuffle tiles</button>
+      <button class="bigbtn" id="btnGoRestart">🔄 Restart level</button>
+    </div>
+  </div>
+</div>
+
 <div id="versionBadge"></div>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

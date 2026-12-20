@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 
-const GAME_VERSION = 'v3 (tray + 3D stacks)';
+const GAME_VERSION = '6';
 console.log('Mahjong Solitaire', GAME_VERSION);
 document.getElementById('versionBadge').textContent = GAME_VERSION;
 
@@ -73,10 +73,12 @@ function shade(hex, f) {
 /* ================= Level layouts =================
    Stepped pyramid: every layer is inset by half a tile and staggered,
    so upper tiles really sit ON TOP of lower ones and lock them. */
-const MAX_LAYERS = 6;
+const MAX_LAYERS = 7;
 function levelConfig(n) {
-  const w = Math.min(6 + Math.floor((n - 1) / 2), 12);   // tiles wide (base layer)
-  const h = Math.min(4 + Math.floor(n / 4), 7);          // tiles tall
+  // Boards keep growing for ~20 levels, then stay at the maximum size
+  // while levels (and fresh random arrangements) continue forever.
+  const w = Math.min(6 + Math.floor((n - 1) / 2), 15);   // tiles wide (base layer)
+  const h = Math.min(4 + Math.floor(n / 4), 9);          // tiles tall
   const layers = Math.min(1 + Math.floor(n / 2), MAX_LAYERS, w, h);
   return { w, h, layers };
 }
@@ -125,20 +127,72 @@ const shuffleArr = a => { for (let i = a.length - 1; i > 0; i--) { const j = Mat
 
 /* Build a removal order: repeatedly take 2 currently-free tiles.
    Playing the tiles back in this exact order is always a winning line,
-   which makes every generated board solvable. Deep pyramids occasionally
+   which makes every generated board solvable. Free-tile state is tracked
+   incrementally (instead of rescanning the whole board each step), so even
+   500+ tile boards generate in milliseconds. Deep pyramids occasionally
    paint themselves into a corner, so we retry with fresh randomness. */
 function removalOrder(tiles) {
-  const rem = tiles.slice();
+  const n = tiles.length;
+  const aboveCnt = new Array(n).fill(0);   // alive tiles stacked on top of i
+  const leftCnt = new Array(n).fill(0);    // alive same-layer neighbours left of i
+  const rightCnt = new Array(n).fill(0);   // ... and right of i
+  const below = [];    // below[i]   = tiles i covers (freeing i uncovers them)
+  const toRight = [];  // toRight[i] = tiles that have i as their left neighbour
+  const toLeft = [];   // toLeft[i]  = tiles that have i as their right neighbour
+  for (let i = 0; i < n; i++) { below.push([]); toRight.push([]); toLeft.push([]); }
+  for (let i = 0; i < n; i++) {
+    const t = tiles[i];
+    for (let j = 0; j < n; j++) {
+      if (i === j) continue;
+      const o = tiles[j];
+      const dx = o.x - t.x, dy = o.y - t.y;
+      if (dy <= -2 || dy >= 2) continue;
+      if (o.z > t.z) {
+        if (dx > -2 && dx < 2) { aboveCnt[i]++; below[j].push(i); }
+      } else if (o.z === t.z) {
+        if (dx === -1 || dx === -2) { leftCnt[i]++; toRight[j].push(i); }
+        else if (dx === 1 || dx === 2) { rightCnt[i]++; toLeft[j].push(i); }
+      }
+    }
+  }
+  const freeFn = i => aboveCnt[i] === 0 && (leftCnt[i] === 0 || rightCnt[i] === 0);
+  const alive = new Array(n).fill(true);
+  const isFreeArr = new Array(n).fill(false);
+  const free = [];
+  for (let i = 0; i < n; i++) if (freeFn(i)) { isFreeArr[i] = true; free.push(i); }
+  let aliveCount = n;
   const order = [];
-  while (rem.length >= 2) {
-    const free = rem.filter(t => isFree(t, rem));
+  while (aliveCount >= 2) {
     if (free.length < 2) return null;                    // failed -> caller retries
-    const a = free[Math.floor(Math.random() * free.length)];
-    let b;
-    do { b = free[Math.floor(Math.random() * free.length)]; } while (b === a);
-    order.push([a, b]);
-    rem.splice(rem.indexOf(a), 1);
-    rem.splice(rem.indexOf(b), 1);
+    const ai = Math.floor(Math.random() * free.length);
+    const a = free[ai];
+    let bi = Math.floor(Math.random() * (free.length - 1));
+    if (bi >= ai) bi++;
+    const b = free[bi];
+    order.push([tiles[a], tiles[b]]);
+    for (const x of [a, b]) {
+      alive[x] = false;
+      aliveCount--;
+      free.splice(free.indexOf(x), 1);
+      for (let k = 0; k < below[x].length; k++) {
+        const i = below[x][k];
+        if (!alive[i]) continue;
+        aboveCnt[i]--;
+        if (!isFreeArr[i] && freeFn(i)) { isFreeArr[i] = true; free.push(i); }
+      }
+      for (let k = 0; k < toRight[x].length; k++) {
+        const i = toRight[x][k];
+        if (!alive[i]) continue;
+        leftCnt[i]--;
+        if (!isFreeArr[i] && freeFn(i)) { isFreeArr[i] = true; free.push(i); }
+      }
+      for (let k = 0; k < toLeft[x].length; k++) {
+        const i = toLeft[x][k];
+        if (!alive[i]) continue;
+        rightCnt[i]--;
+        if (!isFreeArr[i] && freeFn(i)) { isFreeArr[i] = true; free.push(i); }
+      }
+    }
   }
   return order;
 }
@@ -213,6 +267,7 @@ const sSelect = () => beep(520, 0.06, 'triangle', 0.12);
 const sMatch  = () => { beep(660, 0.08, 'sine', 0.15); beep(880, 0.10, 'sine', 0.13, 0.06); beep(1100, 0.12, 'sine', 0.11, 0.12); };
 const sBad    = () => beep(160, 0.12, 'square', 0.06);
 const sWin    = () => [523, 659, 784, 1047].forEach((f, i) => beep(f, 0.18, 'sine', 0.14, i * 0.12));
+const sLose   = () => [392, 311, 233, 155].forEach((f, i) => beep(f, 0.22, 'sine', 0.13, i * 0.15));
 
 /* ================= Apply theme to the page ================= */
 function applyTheme(lvl) {
@@ -292,7 +347,7 @@ window.addEventListener('orientationchange', () => setTimeout(fit, 120));
 /* ================= Buffer tray ================= */
 function bufferedCount(sym) { return buffer.reduce((n, t) => n + (t.sym === sym ? 1 : 0), 0); }
 
-function renderTray(mergeIds) {
+function renderTray(merging) {
   trayEl.innerHTML = '';
   for (let i = 0; i < TRAY_MAX; i++) {
     const slot = document.createElement('div');
@@ -301,8 +356,14 @@ function renderTray(mergeIds) {
     if (t) {
       slot.textContent = t.sym;
       slot.classList.add('filled');
-      if (mergeIds && mergeIds.indexOf(t.id) !== -1) slot.classList.add('merging');
     }
+    trayEl.appendChild(slot);
+  }
+  // transient extra slot showing the tile that is merging away
+  if (merging) {
+    const slot = document.createElement('div');
+    slot.className = 'slot filled merging';
+    slot.textContent = merging.sym;
     trayEl.appendChild(slot);
   }
 }
@@ -344,16 +405,17 @@ function onTap(t) {
 
   if (mate) {
     // Merge! The tapped tile and its buffered twin leave the game together.
+    // ALL state changes happen synchronously here (only the animation is
+    // delayed) so a fast second tap can never consume the same buffered
+    // tile twice and orphan a stone.
     undoStack.push({ type: 'merge', mateId: mate.id, tapId: t.id });
-    renderTray([mate.id]);           // animate the merge in the tray
+    mate.alive = false;
+    mate.buffered = false;
+    t.alive = false;
+    buffer = buffer.filter(x => x !== mate);
     sMatch();
-    setTimeout(() => {
-      mate.alive = false;
-      t.alive = false;
-      buffer = buffer.filter(x => x !== mate);
-      renderTray();
-      refresh();
-    }, 300);
+    renderTray(mate);                // show the merge animation in the tray
+    setTimeout(() => { renderTray(); refresh(); }, 300);
   } else {
     // Straight into the buffer
     t.buffered = true;
@@ -418,7 +480,13 @@ function pulse(list) {
 function reshuffle() {
   const alive = tiles.filter(t => t.alive);
   if (alive.length < 2) return;
-  // Re-assign symbols over the remaining tiles -> solvable again
+  // Return any buffered tiles to the board so the tray starts empty,
+  // then re-assign symbols over the remaining tiles -> solvable again
+  for (const t of buffer) {
+    t.buffered = false;
+    t.el.style.display = '';
+  }
+  buffer = [];
   dealSolvable(alive);
   for (const t of alive) t.el.textContent = t.sym;
   undoStack = [];
@@ -434,18 +502,25 @@ function anyMove() {
 }
 
 function refresh() {
-  const board = boardTiles();
-  for (const t of board) t.el.classList.toggle('blocked', !isFree(t, board));
+  // No visual distinction between free and locked stones — too easy!
   $('tilesLeft').textContent = tiles.filter(t => t.alive).length;
 
   if (tiles.every(t => !t.alive)) {
     won();
+  } else if (buffer.length >= TRAY_MAX) {
+    gameOver();
   } else if (!anyMove()) {
     setTimeout(() => {
-      if (tiles.some(t => t.alive) && !anyMove()) show('stuckOverlay');
+      if (tiles.some(t => t.alive) && buffer.length < TRAY_MAX && !anyMove()) show('stuckOverlay');
     }, 400);
   }
   save();
+}
+
+function gameOver() {
+  sLose();
+  hide('stuckOverlay');
+  setTimeout(() => show('gameOverOverlay'), 350);
 }
 
 function won() {
@@ -517,6 +592,9 @@ $('btnNext').addEventListener('click', () => { hide('winOverlay'); newGame(level
 $('btnReplay').addEventListener('click', () => { hide('winOverlay'); newGame(level); });
 $('btnStuckShuffle').addEventListener('click', reshuffle);
 $('btnStuckRestart').addEventListener('click', () => { hide('stuckOverlay'); newGame(level); });
+$('btnGoUndo').addEventListener('click', () => { hide('gameOverOverlay'); undo(); });
+$('btnGoShuffle').addEventListener('click', () => { hide('gameOverOverlay'); reshuffle(); });
+$('btnGoRestart').addEventListener('click', () => { hide('gameOverOverlay'); newGame(level); });
 $('btnSound').addEventListener('click', () => {
   soundOn = !soundOn;
   $('btnSound').textContent = 'Sound: ' + (soundOn ? 'On' : 'Off');

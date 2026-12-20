@@ -4,8 +4,8 @@ A classic tile-matching Mahjong Solitaire game that runs in Safari on iPhone and
 
 ## Features
 
-- **Endless levels** — boards grow from 24 tiles up to 274 across stepped pyramids up to **6 layers deep**, and every board is **guaranteed solvable** (generated in reverse so a winning path always exists).
-- **Buffer tray mechanic** — tap a free stone and it's carried to a 5-slot tray at the bottom. If the tray already holds a matching stone, the two **merge** and leave the game. Fill all 5 slots without a match and you're stuck — plan ahead!
+- **Infinite levels** — boards keep growing from 24 tiles up to **532 tiles across 7 stacked layers** (around level 20), then levels continue forever with fresh random arrangements at maximum size. Every board is **guaranteed solvable** (generated in reverse so a winning path always exists), and a fast incremental generator means even the biggest boards load instantly. Tip: rotate to landscape for the huge late-game boards.
+- **Buffer tray mechanic** — tap a free stone and it's carried to a 5-slot tray at the bottom. If the tray already holds a matching stone, the two **merge** and leave the game. Fill all 5 slots and it's **game over** — but you can undo, shuffle, or restart to keep playing.
 - **Real stacking** — upper layers are staggered half a tile so they genuinely overlap the ones below; any stone with something on top (or wedged on both sides) is locked and shakes when tapped. Deep 3D extrusion makes the stacks pop.
 - **A new look every level** — 10 themes (Jade Garden, Sunset Dunes, Deep Ocean, Sakura, Midnight Neon, Golden Temple, Arctic Frost, Tropical Fruit, Lava Rock, Lavender Fields) that cycle as you advance, each with its own background, tile style and emoji set.
 - **App-like feel** — no text selection, no long-press copy menu, no double-tap zoom, no rubber-banding, safe-area aware for the notch/home bar, subtle sound effects.
