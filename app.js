@@ -1,6 +1,10 @@
 (() => {
 'use strict';
 
+const GAME_VERSION = 'v3 (tray + 3D stacks)';
+console.log('Mahjong Solitaire', GAME_VERSION);
+document.getElementById('versionBadge').textContent = GAME_VERSION;
+
 /* ================= Themes (each level looks different) ================= */
 const THEMES = [
   { name:'Jade Garden',
@@ -526,5 +530,6 @@ document.addEventListener('dblclick', e => e.preventDefault());
 document.addEventListener('gesturestart', e => e.preventDefault());
 
 /* ================= Boot ================= */
+document.getElementById('versionBadge').textContent = GAME_VERSION;
 newGame(level, saved.game);
 })();
