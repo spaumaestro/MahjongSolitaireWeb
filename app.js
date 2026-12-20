@@ -22,7 +22,7 @@ const THEMES = [
     bg:'linear-gradient(160deg,#4a1e33,#93405f 55%,#d97b96)',
     tile:'linear-gradient(145deg,#fffafd,#fbe3ec)', tileEdge:'#d9a3b8',
     accent:'#ff8fb3', panel:'rgba(60,22,42,0.94)',
-    pool:['🌸','🦋','🍡','🎐','🐇','🍙','🎏','🌸','🫖','🦊','🍫','🎀','🐈','🧁','🍑','🪭'] },
+    pool:['🌸','🦋','🍡','🎐','🐇','🍙','🎏','🪷','🫖','🦊','🍫','🎀','🐈','🧁','🍑','🪭'] },
   { name:'Midnight Neon',
     bg:'linear-gradient(160deg,#0a0a1a,#1c1440 55%,#3d1e6d)',
     tile:'linear-gradient(145deg,#2e2b45,#1d1a33)', tileEdge:'#6c5ce7',
@@ -57,12 +57,23 @@ const THEMES = [
 
 const themeFor = lvl => THEMES[(lvl - 1) % THEMES.length];
 
-/* ================= Level layouts ================= */
+/* Darken a hex color — used for the 3D extruded tile side */
+function shade(hex, f) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = Math.round(((n >> 16) & 255) * f);
+  const g = Math.round(((n >> 8) & 255) * f);
+  const b = Math.round((n & 255) * f);
+  return 'rgb(' + r + ',' + g + ',' + b + ')';
+}
+
+/* ================= Level layouts =================
+   Stepped pyramid: every layer is inset by half a tile and staggered,
+   so upper tiles really sit ON TOP of lower ones and lock them. */
+const MAX_LAYERS = 6;
 function levelConfig(n) {
-  const w = Math.min(6 + Math.floor((n - 1) / 2), 12);      // tiles wide (base layer)
-  const h = Math.min(4 + Math.floor(n / 4), 7);             // tiles tall
-  let layers = Math.min(1 + Math.floor(n / 2), 5);          // stacked layers
-  layers = Math.min(layers, Math.ceil(h / 2));
+  const w = Math.min(6 + Math.floor((n - 1) / 2), 12);   // tiles wide (base layer)
+  const h = Math.min(4 + Math.floor(n / 4), 7);          // tiles tall
+  const layers = Math.min(1 + Math.floor(n / 2), MAX_LAYERS, w, h);
   return { w, h, layers };
 }
 
@@ -70,14 +81,14 @@ function buildPositions(n) {
   const { w, h, layers } = levelConfig(n);
   const pos = [];
   for (let k = 0; k < layers; k++) {
-    const cols = w - 2 * k, rows = h - 2 * k;
-    if (cols < 1 || rows < 1) break;
+    const cols = w - k, rows = h - k;
     for (let i = 0; i < cols; i++)
       for (let j = 0; j < rows; j++)
-        // inset by k tiles, plus a half-tile stagger so stacks look natural
-        pos.push({ x: 2 * i + 2 * k + k, y: 2 * j + 2 * k + k, z: k });
+        // half-tile inset per layer -> staircase pyramid with real overlap
+        pos.push({ x: 2 * i + k, y: 2 * j + k, z: k });
   }
-  // Guarantee an even number of tiles
+  // Tiles merge in pairs, so the board must hold an even number of tiles.
+  // Trim extras from the top layers/edges.
   while (pos.length % 2) {
     pos.sort((a, b) => b.z - a.z || b.y - a.y || b.x - a.x);
     pos.pop();
@@ -85,15 +96,18 @@ function buildPositions(n) {
   return pos;
 }
 
-/* ================= Tile rules ================= */
-// A tile is free when nothing sits on top of it AND either its left or right side is open.
+/* ================= Tile rules =================
+   A tile is FREE when:
+     - no tile from a higher layer overlaps it at all (even partially —
+       the half-tile stagger means any overlap counts), AND
+     - it is not wedged between neighbours on both sides of its layer. */
 function isFree(t, list) {
   let left = false, right = false;
   for (const o of list) {
     if (o === t) continue;
     const dx = o.x - t.x, dy = o.y - t.y;
     if (Math.abs(dy) < 2) {
-      if (o.z > t.z && Math.abs(dx) < 2) return false;            // covered above
+      if (o.z > t.z && Math.abs(dx) < 2) return false;   // something stacked on top
       if (o.z === t.z) {
         if (dx === -1 || dx === -2) left = true;
         if (dx === 1 || dx === 2) right = true;
@@ -103,26 +117,18 @@ function isFree(t, list) {
   return !(left && right);
 }
 
-function findPair(alive) {
-  const free = alive.filter(t => isFree(t, alive));
-  const bySym = new Map();
-  for (const t of free) {
-    if (bySym.has(t.sym)) return [bySym.get(t.sym), t];
-    bySym.set(t.sym, t);
-  }
-  return null;
-}
-
 const shuffleArr = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
-/* Assign symbols so the puzzle is guaranteed solvable:
-   repeatedly pick two currently-free tiles, give them a matching pair, remove them. */
-function assignSolvable(tiles) {
+/* Build a removal order: repeatedly take 2 currently-free tiles.
+   Playing the tiles back in this exact order is always a winning line,
+   which makes every generated board solvable. Deep pyramids occasionally
+   paint themselves into a corner, so we retry with fresh randomness. */
+function removalOrder(tiles) {
   const rem = tiles.slice();
   const order = [];
   while (rem.length >= 2) {
     const free = rem.filter(t => isFree(t, rem));
-    if (free.length < 2) break; // fallback below
+    if (free.length < 2) return null;                    // failed -> caller retries
     const a = free[Math.floor(Math.random() * free.length)];
     let b;
     do { b = free[Math.floor(Math.random() * free.length)]; } while (b === a);
@@ -130,21 +136,39 @@ function assignSolvable(tiles) {
     rem.splice(rem.indexOf(a), 1);
     rem.splice(rem.indexOf(b), 1);
   }
-  const pairSyms = [];
+  return order;
+}
+
+function assignSolvable(tiles) {
   const pool = shuffleArr(themeFor(level).pool.slice());
-  const uniq = Math.max(4, Math.min(pool.length, 4 + Math.ceil(level * 1.2), order.length));
-  const chosen = shuffleArr(pool.slice()).slice(0, uniq);
-  for (let i = 0; i < order.length; i++) pairSyms.push(chosen[i % chosen.length]);
-  order.forEach(([a, b], i) => { a.sym = b.sym = pairSyms[i]; });
-  // Any leftovers (shouldn't normally happen) get matched together
-  for (let i = 0; i + 1 < rem.length; i += 2) {
-    const s = chosen[i % chosen.length];
-    rem[i].sym = rem[i + 1].sym = s;
+  const order = removalOrder(tiles);
+  if (order) {
+    const uniq = Math.max(4, Math.min(pool.length, 4 + Math.ceil(level * 1.2), order.length));
+    const chosen = shuffleArr(pool.slice()).slice(0, uniq);
+    order.forEach(([a, b], i) => {
+      const s = chosen[i % chosen.length];
+      a.sym = b.sym = s;
+    });
+    return;
+  }
+  // Extremely rare fallback (shouldn't happen with retries in practice):
+  // just pair tiles arbitrarily — the shuffle button is the safety net.
+  const shuffled = shuffleArr(tiles.slice());
+  for (let i = 0; i + 1 < shuffled.length; i += 2) {
+    shuffled[i].sym = shuffled[i + 1].sym = pool[i % pool.length];
   }
 }
 
+function dealSolvable(tiles) {
+  for (let attempt = 0; attempt < 30; attempt++) {
+    tiles.forEach(t => { t.sym = null; });
+    if (removalOrder(tiles)) { assignSolvable(tiles); return; }
+  }
+  assignSolvable(tiles);
+}
+
 /* ================= State & persistence ================= */
-const SAVE_KEY = 'mahjong-pro-v1';
+const SAVE_KEY = 'mahjong-pro-v2';
 const store = {
   load() { try { return JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); } catch { return {}; } },
   save(d) { try { localStorage.setItem(SAVE_KEY, JSON.stringify(d)); } catch {} }
@@ -154,14 +178,16 @@ let saved = store.load();
 let level = Math.max(1, saved.level || 1);
 let unlocked = Math.max(level, saved.unlocked || 1);
 let soundOn = saved.sound !== false;
-let tiles = [];          // {id,x,y,z,sym,alive,el}
-let sel = null;          // selected tile
+let tiles = [];           // {id,x,y,z,sym,alive,buffered,el}
+let buffer = [];          // tapped tiles waiting in the tray (max 5)
 let undoStack = [];
 let theme = null;
 
+const TRAY_MAX = 5;
+
 /* ================= DOM ================= */
 const $ = id => document.getElementById(id);
-const boardEl = $('board'), wrapEl = $('boardWrap');
+const boardEl = $('board'), wrapEl = $('boardWrap'), trayEl = $('tray');
 
 /* ================= Sound ================= */
 let actx = null;
@@ -180,7 +206,7 @@ function beep(freq, dur = 0.09, type = 'sine', gain = 0.15, when = 0) {
   } catch {}
 }
 const sSelect = () => beep(520, 0.06, 'triangle', 0.12);
-const sMatch  = () => { beep(660, 0.08, 'sine', 0.15); beep(880, 0.10, 'sine', 0.13, 0.06); };
+const sMatch  = () => { beep(660, 0.08, 'sine', 0.15); beep(880, 0.10, 'sine', 0.13, 0.06); beep(1100, 0.12, 'sine', 0.11, 0.12); };
 const sBad    = () => beep(160, 0.12, 'square', 0.06);
 const sWin    = () => [523, 659, 784, 1047].forEach((f, i) => beep(f, 0.18, 'sine', 0.14, i * 0.12));
 
@@ -191,6 +217,7 @@ function applyTheme(lvl) {
   r.setProperty('--bg', theme.bg);
   r.setProperty('--tile', theme.tile);
   r.setProperty('--tileEdge', theme.tileEdge);
+  r.setProperty('--tileSide', shade(theme.tileEdge, 0.55));
   r.setProperty('--accent', theme.accent);
   r.setProperty('--panel', theme.panel);
   document.body.style.background = theme.bg;
@@ -199,22 +226,24 @@ function applyTheme(lvl) {
 /* ================= Build / render a level ================= */
 function newGame(lvl, restore) {
   level = lvl;
-  theme = themeFor(lvl);
   applyTheme(lvl);
-  sel = null;
   undoStack = [];
+  buffer = [];
   boardEl.innerHTML = '';
   tiles = [];
 
   if (restore && restore.level === lvl && Array.isArray(restore.tiles)) {
-    tiles = restore.tiles.map((t, i) => ({ id: i, x: t.x, y: t.y, z: t.z, sym: t.sym, alive: t.alive }));
+    tiles = restore.tiles.map((t, i) => ({
+      id: i, x: t.x, y: t.y, z: t.z, sym: t.sym,
+      alive: t.alive, buffered: !!t.b
+    }));
     undoStack = restore.undo || [];
+    buffer = (restore.buffer || []).map(id => tiles[id]).filter(t => t && t.alive && t.buffered);
   } else {
-    tiles = buildPositions(lvl).map((p, i) => ({ id: i, ...p, sym: null, alive: true }));
-    assignSolvable(tiles);
+    tiles = buildPositions(lvl).map((p, i) => ({ id: i, ...p, sym: null, alive: true, buffered: false }));
+    dealSolvable(tiles);
   }
 
-  const maxZ = Math.max(0, ...tiles.map(t => t.z));
   tiles.forEach(t => {
     const el = document.createElement('div');
     el.className = 'tile dealt';
@@ -223,14 +252,15 @@ function newGame(lvl, restore) {
     el.style.setProperty('--z', t.z);
     el.style.zIndex = t.z * 10000 + t.y * 100 + t.x;
     el.style.animationDelay = (Math.random() * 0.25) + 's';
-    if (!t.alive) el.style.display = 'none';
+    if (!t.alive || t.buffered) el.style.display = 'none';
     t.el = el;
     el.addEventListener('click', () => onTap(t));
     boardEl.appendChild(el);
     if (t.sym) el.textContent = t.sym;
   });
 
-  $('levelLabel').textContent = `Level ${lvl} · ${theme.name}`;
+  $('levelLabel').textContent = 'Level ' + lvl + ' · ' + theme.name;
+  renderTray();
   fit();
   refresh();
   save();
@@ -242,27 +272,62 @@ function fit() {
   const maxX = Math.max(...tiles.map(t => t.x));
   const maxY = Math.max(...tiles.map(t => t.y));
   const maxZ = Math.max(0, ...tiles.map(t => t.z));
-  const wU = maxX + 2.0;                 // board width in half-units (tile = 1.9u wide)
-  const hU = maxY + 2.3 + maxZ * 0.35;   // + extra for 3D depth offset
+  const wU = maxX + 2.0;                        // board width in half-units (tile = 1.9u wide)
+  const hU = maxY + 2.3 + maxZ * 0.5;           // + room for the 3D depth offset
   const availW = wrapEl.clientWidth - 4;
   const availH = wrapEl.clientHeight - 4;
   const u = Math.max(6, Math.min(availW / wU, availH / hU));
   document.documentElement.style.setProperty('--u', u + 'px');
-  document.documentElement.style.setProperty('--d', (u * 0.22) + 'px');
+  document.documentElement.style.setProperty('--d', (u * 0.32) + 'px');  // deeper = more 3D
   boardEl.style.width = (wU * u) + 'px';
   boardEl.style.height = (hU * u) + 'px';
 }
 window.addEventListener('resize', fit);
 window.addEventListener('orientationchange', () => setTimeout(fit, 120));
 
+/* ================= Buffer tray ================= */
+function bufferedCount(sym) { return buffer.reduce((n, t) => n + (t.sym === sym ? 1 : 0), 0); }
+
+function renderTray(mergeIds) {
+  trayEl.innerHTML = '';
+  for (let i = 0; i < TRAY_MAX; i++) {
+    const slot = document.createElement('div');
+    slot.className = 'slot';
+    const t = buffer[i];
+    if (t) {
+      slot.textContent = t.sym;
+      slot.classList.add('filled');
+      if (mergeIds && mergeIds.indexOf(t.id) !== -1) slot.classList.add('merging');
+    }
+    trayEl.appendChild(slot);
+  }
+}
+
+function flashTray() {
+  trayEl.classList.remove('deny');
+  void trayEl.offsetWidth;
+  trayEl.classList.add('deny');
+}
+
 /* ================= Game flow ================= */
-function aliveTiles() { return tiles.filter(t => t.alive); }
+const boardTiles = () => tiles.filter(t => t.alive && !t.buffered);
+
+// A tap is allowed when the tray has room, or when it completes a merge
+function canTap(t) { return buffer.length < TRAY_MAX || bufferedCount(t.sym) >= 1; }
 
 function onTap(t) {
-  if (!t.alive) return;
-  const alive = aliveTiles();
-  if (!isFree(t, alive)) {
+  if (!t.alive || t.buffered) return;
+  const board = boardTiles();
+  if (!isFree(t, board)) {           // locked by stones stacked on top / wedged in
     sBad();
+    t.el.classList.remove('shake');
+    void t.el.offsetWidth;
+    t.el.classList.add('shake');
+    return;
+  }
+  if (!canTap(t)) {                  // tray is full and this wouldn't merge
+    sBad();
+    flashTray();
     t.el.classList.remove('shake');
     void t.el.offsetWidth;
     t.el.classList.add('shake');
@@ -270,50 +335,75 @@ function onTap(t) {
   }
   document.querySelectorAll('.tile.hint').forEach(e => e.classList.remove('hint'));
 
-  if (sel === t) { t.el.classList.remove('selected'); sel = null; sSelect(); return; }
+  t.el.style.display = 'none';
+  const mate = buffer.find(x => x.sym === t.sym);
 
-  if (sel && sel.sym === t.sym) {
-    const a = sel;
-    a.el.classList.remove('selected');
-    sel = null;
-    removePair(a, t);
+  if (mate) {
+    // Merge! The tapped tile and its buffered twin leave the game together.
+    undoStack.push({ type: 'merge', mateId: mate.id, tapId: t.id });
+    renderTray([mate.id]);           // animate the merge in the tray
+    sMatch();
+    setTimeout(() => {
+      mate.alive = false;
+      t.alive = false;
+      buffer = buffer.filter(x => x !== mate);
+      renderTray();
+      refresh();
+    }, 300);
   } else {
-    if (sel) sel.el.classList.remove('selected');
-    sel = t;
-    t.el.classList.add('selected');
+    // Straight into the buffer
+    t.buffered = true;
+    buffer.push(t);
+    undoStack.push({ type: 'add', id: t.id });
     sSelect();
+    renderTray();
+    refresh();
   }
-}
-
-function removePair(a, b) {
-  a.alive = b.alive = false;
-  undoStack.push([a.id, b.id]);
-  sMatch();
-  a.el.classList.add('removing');
-  b.el.classList.add('removing');
-  setTimeout(() => { a.el.style.display = 'none'; b.el.style.display = 'none'; }, 260);
-  refresh();
 }
 
 function undo() {
   if (!undoStack.length) { sBad(); return; }
-  const [ia, ib] = undoStack.pop();
-  for (const id of [ia, ib]) {
-    const t = tiles[id];
-    t.alive = true;
+  const a = undoStack.pop();
+  if (a.type === 'add') {
+    const t = tiles[a.id];
+    if (!t || !t.alive || !t.buffered) return;
+    t.buffered = false;
     t.el.style.display = '';
-    t.el.classList.remove('removing');
+    buffer = buffer.filter(x => x !== t);
+  } else if (a.type === 'merge') {
+    // Un-merge: twin goes back to the tray, tapped tile back to the board
+    const mate = tiles[a.mateId], tapT = tiles[a.tapId];
+    mate.alive = true;
+    mate.buffered = true;
+    buffer.push(mate);
+    tapT.alive = true;
+    tapT.buffered = false;
+    tapT.el.style.display = '';
   }
-  if (sel) { sel.el.classList.remove('selected'); sel = null; }
   sSelect();
+  renderTray();
   refresh();
 }
 
 function hint() {
-  const pair = findPair(aliveTiles());
-  if (!pair) { sBad(); show('stuckOverlay'); return; }
+  const board = boardTiles();
+  const free = board.filter(t => isFree(t, board) && canTap(t));
+  // 1) a free tile that matches something already in the tray
+  const inTray = free.find(t => bufferedCount(t.sym) >= 1);
+  if (inTray) { pulse([inTray]); return; }
+  // 2) two free tiles with the same symbol
+  const bySym = new Map();
+  for (const t of free) {
+    if (bySym.has(t.sym)) { pulse([bySym.get(t.sym), t]); return; }
+    bySym.set(t.sym, t);
+  }
+  sBad();
+  show('stuckOverlay');
+}
+
+function pulse(list) {
   sSelect();
-  pair.forEach(t => {
+  list.forEach(t => {
     t.el.classList.remove('hint');
     void t.el.offsetWidth;
     t.el.classList.add('hint');
@@ -322,46 +412,34 @@ function hint() {
 }
 
 function reshuffle() {
-  const alive = aliveTiles();
+  const alive = tiles.filter(t => t.alive);
   if (alive.length < 2) return;
-  // Re-assign symbols on the remaining tiles so it stays solvable
-  const rem = alive.slice();
-  const order = [];
-  while (rem.length >= 2) {
-    const free = rem.filter(t => isFree(t, rem));
-    if (free.length < 2) break;
-    const a = free[Math.floor(Math.random() * free.length)];
-    let b;
-    do { b = free[Math.floor(Math.random() * free.length)]; } while (b === a);
-    order.push([a, b]);
-    rem.splice(rem.indexOf(a), 1);
-    rem.splice(rem.indexOf(b), 1);
-  }
-  const pool = shuffleArr(theme.pool.slice());
-  for (let i = 0; i < order.length; i++) {
-    const s = pool[i % pool.length];
-    order[i][0].sym = order[i][1].sym = s;
-    order[i][0].el.textContent = s;
-    order[i][1].el.textContent = s;
-  }
-  for (const t of rem) { t.sym = pool[0]; t.el.textContent = pool[0]; }
-  if (sel) { sel.el.classList.remove('selected'); sel = null; }
+  // Re-assign symbols over the remaining tiles -> solvable again
+  dealSolvable(alive);
+  for (const t of alive) t.el.textContent = t.sym;
   undoStack = [];
   sMatch();
+  renderTray();
   refresh();
   hide('stuckOverlay');
 }
 
-function refresh() {
-  const alive = aliveTiles();
-  for (const t of alive) t.el.classList.toggle('blocked', !isFree(t, alive));
-  $('tilesLeft').textContent = alive.length;
-  if (sel && !sel.alive) sel = null;
+function anyMove() {
+  const board = boardTiles();
+  return board.some(t => isFree(t, board) && canTap(t));
+}
 
-  if (alive.length === 0) {
+function refresh() {
+  const board = boardTiles();
+  for (const t of board) t.el.classList.toggle('blocked', !isFree(t, board));
+  $('tilesLeft').textContent = tiles.filter(t => t.alive).length;
+
+  if (tiles.every(t => !t.alive)) {
     won();
-  } else if (!findPair(alive)) {
-    setTimeout(() => { if (aliveTiles().length && !findPair(aliveTiles())) show('stuckOverlay'); }, 350);
+  } else if (!anyMove()) {
+    setTimeout(() => {
+      if (tiles.some(t => t.alive) && !anyMove()) show('stuckOverlay');
+    }, 400);
   }
   save();
 }
@@ -369,9 +447,8 @@ function refresh() {
 function won() {
   sWin();
   unlocked = Math.max(unlocked, level + 1);
-  const isLastThemed = level >= 99; // endless, so never truly last
-  $('winTitle').textContent = `🎉 Level ${level} complete!`;
-  $('winSub').textContent = `${theme.name} cleared. "${themeFor(level + 1).name}" awaits!`;
+  $('winTitle').textContent = '🎉 Level ' + level + ' complete!';
+  $('winSub').textContent = theme.name + ' cleared. "' + themeFor(level + 1).name + '" awaits!';
   saved.game = null;
   persist();
   setTimeout(() => show('winOverlay'), 450);
@@ -388,7 +465,8 @@ function save() {
   saved.sound = soundOn;
   saved.game = {
     level,
-    tiles: tiles.map(t => ({ x: t.x, y: t.y, z: t.z, sym: t.sym, alive: t.alive })),
+    tiles: tiles.map(t => ({ x: t.x, y: t.y, z: t.z, sym: t.sym, alive: t.alive, b: !!t.buffered })),
+    buffer: buffer.map(t => t.id),
     undo: undoStack
   };
   store.save(saved);
@@ -419,7 +497,7 @@ function renderLevelGrid() {
 function openMenu() {
   renderLevelGrid();
   $('btnSound').textContent = 'Sound: ' + (soundOn ? 'On' : 'Off');
-  $('btnResume').style.display = aliveTiles().length ? '' : 'none';
+  $('btnResume').style.display = tiles.some(t => t.alive) ? '' : 'none';
   show('menuOverlay');
 }
 

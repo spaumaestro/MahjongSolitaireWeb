@@ -35,10 +35,14 @@
   <div id="board"></div>
 </main>
 
+<!-- Buffer tray: tapped tiles land here, 3 of a kind merge away -->
+<div id="trayWrap"><div id="tray"></div></div>
+
 <!-- ===== Overlays ===== -->
 <div class="overlay hidden" id="menuOverlay">
   <div class="panel">
     <h1>🀄 Mahjong Solitaire</h1>
+    <p class="howto">Tap a free tile to send it to the tray below. If the tray already holds a <b>matching tile</b>, they merge and disappear. Stones stacked on top can't be moved — clear the top first, and don't let the tray fill up!</p>
     <div class="row">
       <button class="bigbtn" id="btnResume">Resume</button>
       <button class="bigbtn" id="btnRestart">Restart level</button>
@@ -68,7 +72,7 @@
 <div class="overlay hidden" id="stuckOverlay">
   <div class="panel">
     <h1>😅 No more moves</h1>
-    <p>Shuffle the remaining tiles for a fresh arrangement?</p>
+    <p>The tray is full or every free tile is locked under others. Shuffle the remaining tiles for a fresh arrangement?</p>
     <div class="row">
       <button class="bigbtn primary" id="btnStuckShuffle">Shuffle tiles</button>
       <button class="bigbtn" id="btnStuckRestart">Restart level</button>
